@@ -18,6 +18,8 @@
       --blue: #083c8c;
       --green: #118145;
       --red: #d92d20;
+      --red-soft: #fee4e2;
+      --green-soft: #dcfae6;
       --orange: #f79009;
       --shadow: 0 10px 28px rgba(15, 23, 42, 0.12);
       --hero-bg: none;
@@ -311,6 +313,13 @@
       font-size: 12px;
     }
 
+    .teams-toolbar {
+      display: none;
+      grid-template-columns: 1fr;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+
     .teams-grid {
       display: none;
       grid-template-columns: repeat(3, 1fr);
@@ -319,18 +328,88 @@
     }
 
     .team-btn {
-      background: #fff;
-      border: 1px solid var(--line);
-      color: var(--text);
+      background: var(--red-soft);
+      border: 1px solid #fecdca;
+      color: #912018;
       padding: 11px 8px;
       border-radius: 14px;
       font-size: 14px;
+    }
+
+    .team-btn.has {
+      background: var(--green-soft);
+      border-color: #abefc6;
+      color: #067647;
     }
 
     .team-btn.active {
       background: var(--green);
       border-color: var(--green);
       color: #fff;
+    }
+
+    .team-btn strong {
+      display: block;
+      font-size: 16px;
+    }
+
+    .team-btn span {
+      display: block;
+      margin-top: 3px;
+      font-size: 11px;
+      opacity: .9;
+    }
+
+    .album-grid {
+      display: none;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .album-cell {
+      border-radius: 14px;
+      border: 1px solid #fecdca;
+      background: var(--red-soft);
+      color: #912018;
+      padding: 10px 6px;
+      min-height: 74px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      text-align: center;
+    }
+
+    .album-cell.have {
+      border-color: #abefc6;
+      background: var(--green-soft);
+      color: #067647;
+    }
+
+    .album-cell.dup {
+      border-color: #fedf89;
+      background: #fef0c7;
+      color: #93370d;
+    }
+
+    .album-code {
+      font-size: 14px;
+      font-weight: 950;
+    }
+
+    .album-status {
+      font-size: 10px;
+      font-weight: 900;
+    }
+
+    .album-cell button {
+      padding: 5px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      width: auto;
+      margin-top: 2px;
     }
 
     .list {
@@ -541,6 +620,8 @@
       .filters { grid-template-columns: 1.2fr 1fr; }
       .list { grid-template-columns: 1fr 1fr; }
       .teams-grid { grid-template-columns: repeat(5, 1fr); }
+      .album-grid { grid-template-columns: repeat(5, 1fr); }
+      .teams-toolbar { grid-template-columns: 1fr 1fr; }
     }
   </style>
 </head>
@@ -605,10 +686,19 @@
 
       <div id="selectedFilter" class="selected-filter">
         <span id="selectedFilterText"></span>
-        <button onclick="clearTeamFilter()">Limpar</button>
+        <button onclick="clearTeamFilter()">Voltar</button>
+      </div>
+
+      <div id="teamsToolbar" class="teams-toolbar">
+        <select id="teamOrderSelect" onchange="render()">
+          <option value="group">Ordem dos grupos</option>
+          <option value="alpha">Ordem alfabética</option>
+        </select>
+        <button class="btn-line" onclick="clearTeamFilter()">Mostrar seleções</button>
       </div>
 
       <div id="teamsGrid" class="teams-grid"></div>
+      <div id="albumGrid" class="album-grid"></div>
       <div id="list" class="list"></div>
       <div id="empty" class="empty" style="display:none;">Nenhuma figurinha encontrada.</div>
     </section>
@@ -657,6 +747,18 @@
     const LOGO_URL = '';
     const HERO_BACKGROUND_URL = '';
 
+    const ALBUM_TEAMS = [
+      'MEX', 'RSA', 'KOR', 'CZE', 'BRA', 'MAR', 'HAI', 'SCO',
+      'GER', 'CUW', 'CIV', 'ECU', 'BEL', 'EGV', 'IRN', 'NZL',
+      'FRA', 'SEN', 'IRQ', 'NOR', 'POR', 'COD', 'UZB', 'COL',
+      'CAN', 'BIH', 'QAT', 'SUI', 'USA', 'PAR', 'AUS', 'TUR',
+      'NED', 'JPN', 'SWE', 'TUN', 'ESP', 'CPV', 'KSA', 'URU',
+      'ARG', 'ALG', 'AUT', 'JOR', 'ENG', 'CRO', 'GHA', 'PAN',
+      'EXTRA STICKER'
+    ];
+
+    const STICKERS_PER_TEAM = 20;
+
     const DEFAULT_LOGO_SVG = 'data:image/svg+xml;utf8,' + encodeURIComponent(
       '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">' +
       '<rect width="160" height="160" rx="38" fill="#0a6b3f"/>' +
@@ -689,6 +791,8 @@
     const listEl = document.getElementById('list');
     const emptyEl = document.getElementById('empty');
     const teamsGridEl = document.getElementById('teamsGrid');
+    const albumGridEl = document.getElementById('albumGrid');
+    const teamsToolbarEl = document.getElementById('teamsToolbar');
     const selectedFilterEl = document.getElementById('selectedFilter');
     const selectedFilterTextEl = document.getElementById('selectedFilterText');
 
@@ -733,8 +837,36 @@
         .filter(Boolean);
     }
 
+    function isExtraSticker(code) {
+      return normalizeCode(code).startsWith('EXTRA STICKER -');
+    }
+
+    function getExtraStickerName(code) {
+      return String(code || '')
+        .replace(/^EXTRA STICKER\s*-\s*/i, '')
+        .trim();
+    }
+
     function teamFromCode(code) {
-      return normalizeCode(code).split(' ')[0] || '';
+      const clean = normalizeCode(code);
+
+      if (clean.startsWith('EXTRA STICKER -')) {
+        return 'EXTRA STICKER';
+      }
+
+      return clean.split(' ')[0] || '';
+    }
+
+    function numberFromCode(code) {
+      const parts = normalizeCode(code).split(' ');
+      return Number(parts[1] || 0);
+    }
+
+    function getStickerByCode(code) {
+      const clean = normalizeCode(code);
+      return stickers.find(function(item) {
+        return normalizeCode(item.code) === clean;
+      });
     }
 
     function activeStickers() {
@@ -901,6 +1033,34 @@
     function render() {
       const search = normalizeCode(document.getElementById('searchInput').value);
       const sort = document.getElementById('sortSelect').value;
+
+      updateStats();
+      renderTeams();
+      renderSelectedFilter();
+      renderTeamsToolbar();
+
+      teamsGridEl.style.display = 'none';
+      albumGridEl.style.display = 'none';
+      listEl.style.display = 'grid';
+      emptyEl.style.display = 'none';
+      teamsGridEl.innerHTML = '';
+      albumGridEl.innerHTML = '';
+      listEl.innerHTML = '';
+
+      if (currentFilter === 'teams' && !selectedTeam) {
+        listEl.style.display = 'none';
+        teamsGridEl.style.display = 'grid';
+        renderTeams();
+        return;
+      }
+
+      if (currentFilter === 'teams' && selectedTeam) {
+        listEl.style.display = 'none';
+        albumGridEl.style.display = 'grid';
+        renderTeamAlbum(search);
+        return;
+      }
+
       let list = activeStickers();
 
       if (selectedTeam) {
@@ -927,72 +1087,158 @@
       if (sort === 'duplicates') list.sort(function(a, b) { return Number(b.duplicate || 0) - Number(a.duplicate || 0); });
       if (sort === 'recent') list.sort(function(a, b) { return String(b.updatedAt || '').localeCompare(String(a.updatedAt || '')); });
 
-      updateStats();
-      renderTeams();
-      renderSelectedFilter();
+      emptyEl.style.display = list.length ? 'none' : 'block';
+      list.forEach(renderStickerItem);
+    }
 
-      const showTeamSelector = currentFilter === 'teams' && !selectedTeam;
-      teamsGridEl.style.display = showTeamSelector ? 'grid' : 'none';
-      listEl.style.display = showTeamSelector ? 'none' : 'grid';
-      emptyEl.style.display = !showTeamSelector && !list.length ? 'block' : 'none';
+    function renderStickerItem(item) {
+      const total = 1 + Number(item.duplicate || 0);
+      const isDup = Number(item.duplicate || 0) > 0;
+      const card = document.createElement('div');
+      card.className = 'item' + (isDup ? ' dup' : '');
 
-      listEl.innerHTML = '';
+      const left = document.createElement('div');
+      left.innerHTML =
+        '<div class="code">' + escapeHtml(item.code) + '</div>' +
+        '<div class="meta">' +
+        '<span class="pill have">Tenho</span>' +
+        '<span class="pill">Total: ' + total + '</span>' +
+        (isDup ? '<span class="pill dup">Repetidas: ' + Number(item.duplicate || 0) + '</span>' : '') +
+        '</div>';
 
-      if (showTeamSelector) {
-        emptyEl.style.display = getTeams().length ? 'none' : 'block';
+      const actions = document.createElement('div');
+      actions.className = 'item-actions';
+
+      if (isDup) {
+        const tradeBtn = document.createElement('button');
+        tradeBtn.className = 'btn-yellow';
+        tradeBtn.textContent = 'Trocar';
+        tradeBtn.onclick = function() { exchangeDuplicate(item.code); };
+        actions.appendChild(tradeBtn);
+      }
+
+      const repBtn = document.createElement('button');
+      repBtn.className = 'btn-blue';
+      repBtn.textContent = '+ Rep';
+      repBtn.onclick = function() { addOneDuplicate(item.code); };
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'btn-red';
+      delBtn.textContent = 'Excluir';
+      delBtn.onclick = function() { deleteSticker(item.code); };
+
+      actions.appendChild(repBtn);
+      actions.appendChild(delBtn);
+      card.appendChild(left);
+      card.appendChild(actions);
+      listEl.appendChild(card);
+    }
+
+    function renderTeamAlbum(search) {
+      if (selectedTeam === 'EXTRA STICKER') {
+        renderExtraStickers(search);
         return;
       }
 
-      list.forEach(function(item) {
-        const total = 1 + Number(item.duplicate || 0);
-        const isDup = Number(item.duplicate || 0) > 0;
-        const card = document.createElement('div');
-        card.className = 'item' + (isDup ? ' dup' : '');
+      const codes = [];
+      for (let i = 1; i <= STICKERS_PER_TEAM; i++) {
+        codes.push(selectedTeam + ' ' + i);
+      }
 
-        const left = document.createElement('div');
-        left.innerHTML =
-          '<div class="code">' + escapeHtml(item.code) + '</div>' +
-          '<div class="meta">' +
-          '<span class="pill have">Tenho</span>' +
-          '<span class="pill">Total: ' + total + '</span>' +
-          (isDup ? '<span class="pill dup">Repetidas: ' + Number(item.duplicate || 0) + '</span>' : '') +
-          '</div>';
+      const filteredCodes = search
+        ? codes.filter(function(code) { return normalizeCode(code).includes(search); })
+        : codes;
 
-        const actions = document.createElement('div');
-        actions.className = 'item-actions';
+      emptyEl.style.display = filteredCodes.length ? 'none' : 'block';
 
-        if (isDup) {
+      filteredCodes.forEach(function(code) {
+        const item = getStickerByCode(code);
+        const have = !!item;
+        const duplicate = item ? Number(item.duplicate || 0) : 0;
+
+        const cell = document.createElement('div');
+        cell.className = 'album-cell' + (have ? ' have' : '') + (duplicate > 0 ? ' dup' : '');
+        cell.innerHTML =
+          '<div class="album-code">' + escapeHtml(code) + '</div>' +
+          '<div class="album-status">' + (have ? 'TENHO' : 'FALTA') + '</div>' +
+          (duplicate > 0 ? '<div class="album-status">REP: ' + duplicate + '</div>' : '');
+
+        if (!have) {
+          const addBtn = document.createElement('button');
+          addBtn.className = 'btn-main';
+          addBtn.textContent = 'Adicionar';
+          addBtn.onclick = function() { addMissingSticker(code); };
+          cell.appendChild(addBtn);
+        } else if (duplicate > 0) {
+          const tradeBtn = document.createElement('button');
+          tradeBtn.className = 'btn-yellow';
+          tradeBtn.textContent = 'Trocar';
+          tradeBtn.onclick = function() { exchangeDuplicate(code); };
+          cell.appendChild(tradeBtn);
+        }
+
+        albumGridEl.appendChild(cell);
+      });
+    }
+
+    function renderExtraStickers(search) {
+      let extras = activeStickers().filter(function(item) {
+        return isExtraSticker(item.code);
+      });
+
+      if (search) {
+        extras = extras.filter(function(item) {
+          return normalizeCode(item.code).includes(search) || normalizeCode(getExtraStickerName(item.code)).includes(search);
+        });
+      }
+
+      extras.sort(function(a, b) {
+        return naturalCompare(getExtraStickerName(a.code), getExtraStickerName(b.code));
+      });
+
+      emptyEl.style.display = extras.length ? 'none' : 'block';
+
+      extras.forEach(function(item) {
+        const duplicate = Number(item.duplicate || 0);
+        const cell = document.createElement('div');
+        cell.className = 'album-cell have' + (duplicate > 0 ? ' dup' : '');
+
+        cell.innerHTML =
+          '<div class="album-code">' + escapeHtml(getExtraStickerName(item.code)) + '</div>' +
+          '<div class="album-status">EXTRA STICKER</div>' +
+          (duplicate > 0 ? '<div class="album-status">REP: ' + duplicate + '</div>' : '');
+
+        if (duplicate > 0) {
           const tradeBtn = document.createElement('button');
           tradeBtn.className = 'btn-yellow';
           tradeBtn.textContent = 'Trocar';
           tradeBtn.onclick = function() { exchangeDuplicate(item.code); };
-          actions.appendChild(tradeBtn);
+          cell.appendChild(tradeBtn);
         }
-
-        const repBtn = document.createElement('button');
-        repBtn.className = 'btn-blue';
-        repBtn.textContent = '+ Rep';
-        repBtn.onclick = function() { addOneDuplicate(item.code); };
 
         const delBtn = document.createElement('button');
         delBtn.className = 'btn-red';
         delBtn.textContent = 'Excluir';
         delBtn.onclick = function() { deleteSticker(item.code); };
+        cell.appendChild(delBtn);
 
-        actions.appendChild(repBtn);
-        actions.appendChild(delBtn);
-        card.appendChild(left);
-        card.appendChild(actions);
-        listEl.appendChild(card);
+        albumGridEl.appendChild(cell);
       });
     }
 
     function getTeams() {
-      return Array.from(new Set(activeStickers().map(function(item) {
-        return teamFromCode(item.code);
-      }).filter(Boolean))).sort(function(a, b) {
-        return naturalCompare(a, b);
-      });
+      const order = document.getElementById('teamOrderSelect') ? document.getElementById('teamOrderSelect').value : 'group';
+      const teams = ALBUM_TEAMS.slice();
+      if (order === 'alpha') {
+        teams.sort(function(a, b) { return naturalCompare(a, b); });
+      }
+      return teams;
+    }
+
+    function getTeamHaveCount(team) {
+      return activeStickers().filter(function(item) {
+        return teamFromCode(item.code) === team;
+      }).length;
     }
 
     function renderTeams() {
@@ -1000,26 +1246,32 @@
       teamsGridEl.innerHTML = '';
 
       teams.forEach(function(team) {
-        const count = activeStickers().filter(function(item) {
-          return teamFromCode(item.code) === team;
-        }).length;
-
+        const count = getTeamHaveCount(team);
         const btn = document.createElement('button');
-        btn.className = 'team-btn' + (selectedTeam === team ? ' active' : '');
-        btn.textContent = team + ' (' + count + ')';
+        btn.className = 'team-btn' + (count > 0 ? ' has' : '') + (selectedTeam === team ? ' active' : '');
+        const label = team === 'EXTRA STICKER' ? (count + ' extras') : (count + '/' + STICKERS_PER_TEAM);
+        btn.innerHTML = '<strong>' + escapeHtml(team) + '</strong><span>' + label + '</span>';
         btn.onclick = function() { selectTeam(team); };
         teamsGridEl.appendChild(btn);
       });
     }
 
+    function renderTeamsToolbar() {
+      teamsToolbarEl.style.display = currentFilter === 'teams' ? 'grid' : 'none';
+    }
+
     function renderSelectedFilter() {
-      if (!selectedTeam) {
+      if (!(currentFilter === 'teams' && selectedTeam)) {
         selectedFilterEl.style.display = 'none';
         return;
       }
 
       selectedFilterEl.style.display = 'flex';
-      selectedFilterTextEl.textContent = 'Seleção filtrada: ' + selectedTeam;
+      if (selectedTeam === 'EXTRA STICKER') {
+        selectedFilterTextEl.textContent = 'Categoria: EXTRA STICKER • ' + getTeamHaveCount(selectedTeam) + ' cadastrados';
+      } else {
+        selectedFilterTextEl.textContent = 'Seleção: ' + selectedTeam + ' • ' + getTeamHaveCount(selectedTeam) + '/' + STICKERS_PER_TEAM;
+      }
     }
 
     function updateStats() {
@@ -1029,7 +1281,7 @@
         return sum + Number(item.duplicate || 0);
       }, 0);
       const physical = unique + duplicates;
-      const teams = getTeams().length;
+      const teams = ALBUM_TEAMS.filter(function(team) { return getTeamHaveCount(team) > 0; }).length;
 
       document.getElementById('statUnique').textContent = unique;
       document.getElementById('statPhysical').textContent = physical;
@@ -1061,6 +1313,15 @@
         document.getElementById('tab-' + id).classList.remove('active');
       });
       document.getElementById('tab-' + currentFilter).classList.add('active');
+    }
+
+    async function addMissingSticker(code) {
+      await saveOne({
+        code: normalizeCode(code),
+        have: true,
+        duplicate: 0,
+        updatedAt: new Date().toISOString()
+      }, 'Adicionando figurinha...');
     }
 
     async function addOneDuplicate(code) {
